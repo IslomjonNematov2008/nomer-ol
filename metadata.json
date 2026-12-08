@@ -1,0 +1,6 @@
+{
+  "name": "AVTORAQAM — Elektron Avtoraqam Auksioni",
+  "description": "3D vizualizatsiyaga ega elektron avtoraqamlar auksioni, qulay to'lov hamda real vaqt monitoring tizimi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
