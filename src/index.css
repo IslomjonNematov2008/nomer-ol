@@ -3,15 +3,15 @@
 
 @layer base {
   :root {
-    --font-display: 'Chakra Petch', sans-serif;
+    --font-display: 'Cormorant Garamond', Georgia, serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
   }
 
   html {
     font-family: var(--font-sans);
-    background-color: #09090B;
-    color: #F8FAFC;
+    background-color: #0B0A0D;
+    color: #F5F2EB;
     scroll-behavior: smooth;
   }
 
@@ -24,32 +24,45 @@
   }
 }
 
-/* 3D Perspective utilities for interactive cards */
-.perspective-1000 {
-  perspective: 1000px;
+/* 3D Perspective utilities for interactive fragrance cards */
+.perspective-1200 {
+  perspective: 1200px;
 }
 
 .preserve-3d {
   transform-style: preserve-3d;
 }
 
-/* Custom subtle dark scrollbar */
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(0.4deg);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 6s ease-in-out infinite;
+}
+
+/* Custom warm obsidian scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090B;
+  background: #0B0A0D;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272A;
+  background: #28242E;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #DC2626;
+  background: #D4A857;
 }
 
 @media (prefers-reduced-motion: reduce) {

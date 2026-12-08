@@ -1,751 +1,674 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, SlidersHorizontal, Bell, Gavel, ArrowRight, RotateCcw } from 'lucide-react';
 import {
-  AppSection,
-  FrameFinish,
-  MonitoringAlert,
-  PaymentMethod,
-  PaymentTransaction,
-  PlateCategory,
-  PlateLot,
-  WalletState,
-} from './types/auction';
+  Search,
+  ShoppingBag,
+  Sparkles,
+  ArrowRight,
+  SlidersHorizontal,
+  Droplets,
+} from 'lucide-react';
 import {
-  UZ_REGIONS,
-  createInitialLots,
-  createInitialTransactions,
-  formatCountdown,
-  formatPlateCode,
-  formatUzs,
-} from './data/plates';
-import { Plate3DCanvas } from './components/Plate3DCanvas';
-import { PlateVisual3DCard } from './components/PlateVisual3DCard';
-import { PlateConstructor } from './components/PlateConstructor';
-import { MonitoringDashboard } from './components/MonitoringDashboard';
-import { PaymentCenter } from './components/PaymentCenter';
-import { BidModal } from './components/BidModal';
+  CartEntry,
+  FragranceFamily,
+  MetalFinish,
+  PerfumeItem,
+  SeasonMood,
+} from './types/perfume';
+import { ATELIER_BANNER_IMAGE, PERFUMES, formatUzs } from './data/perfumes';
+import { Perfume3DStage } from './components/Perfume3DStage';
+import { Olfactory3DScene, PyramidTier } from './components/Olfactory3DScene';
+import { Perfume3DCard } from './components/Perfume3DCard';
+import { PerfumeDetailModal } from './components/PerfumeDetailModal';
+import { CartDrawer } from './components/CartDrawer';
 
-const STORAGE_KEY = 'avtoraqam_auction_v1';
+const CART_STORAGE_KEY = 'zarrin_parfum_cart_v1';
 
-interface PersistedState {
-  lots: PlateLot[];
-  wallet: WalletState;
-  transactions: PaymentTransaction[];
-  alerts: MonitoringAlert[];
-}
-
-function loadInitialState(): PersistedState {
+function loadCart(): CartEntry[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(CART_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as PersistedState;
-      if (Array.isArray(parsed.lots) && parsed.lots.length > 0 && parsed.wallet) {
-        return parsed;
-      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch {
-    // Fallback to fresh seed data
+    // Fallback to empty cart
   }
-  const now = Date.now();
-  return {
-    lots: createInitialLots(now),
-    wallet: {
-      availableBalance: 76_700_000,
-      lockedDeposit: 23_300_000,
-      totalSpent: 0,
-    },
-    transactions: createInitialTransactions(now),
-    alerts: [
-      {
-        id: 'alert-init-1',
-        lotId: 'lot-01-001-aa',
-        plateDisplay: '01 A 001 AA',
-        type: 'outbid',
-        message: 'Raqib ishtirokchi stavkani 186 000 000 so‘mga oshirdi.',
-        timestamp: now - 4 * 60 * 1000,
-        read: false,
-      },
-      {
-        id: 'alert-init-2',
-        lotId: 'lot-01-777-zz',
-        plateDisplay: '01 Z 777 ZZ',
-        type: 'leading',
-        message: 'Sizning 142 500 000 so‘mlik stavkangiz hozircha yetakchi.',
-        timestamp: now - 15 * 60 * 1000,
-        read: true,
-      },
-    ],
-  };
+  return [];
 }
 
 export default function App() {
-  const [initialState] = useState<PersistedState>(() => loadInitialState());
-  const [lots, setLots] = useState<PlateLot[]>(initialState.lots);
-  const [wallet, setWallet] = useState<WalletState>(initialState.wallet);
-  const [transactions, setTransactions] = useState<PaymentTransaction[]>(initialState.transactions);
-  const [alerts, setAlerts] = useState<MonitoringAlert[]>(initialState.alerts);
-
-  const [section, setSection] = useState<AppSection>('auction');
-  const [selectedLotId, setSelectedLotId] = useState<string>(initialState.lots[0]?.id || '');
-  const [frameFinish, setFrameFinish] = useState<FrameFinish>('carbon');
-  const [bidModalLot, setBidModalLot] = useState<PlateLot | null>(null);
+  const [activePerfumeId, setActivePerfumeId] = useState<string>(PERFUMES[0].id);
+  const [finish, setFinish] = useState<MetalFinish>(PERFUMES[0].defaultFinish);
+  const [sprayTrigger, setSprayTrigger] = useState(0);
 
   // Catalog Filters
+  const [familyFilter, setFamilyFilter] = useState<FragranceFamily>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [regionFilter, setRegionFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState<PlateCategory>('all');
-  const [sortBy, setSortBy] = useState<'ending' | 'price_asc' | 'price_desc' | 'bids'>('ending');
+  const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc'>('featured');
 
-  // Real-time clock & live market simulation
-  const [now, setNow] = useState(() => Date.now());
-  const [liveSimulation, setLiveSimulation] = useState(true);
+  // 3D Pyramid & Scent Finder
+  const [activeTier, setActiveTier] = useState<PyramidTier>('heart');
+  const [selectedMood, setSelectedMood] = useState<SeasonMood>('evening');
+
+  // Detail Modal & Cart Drawer
+  const [detailPerfume, setDetailPerfume] = useState<PerfumeItem | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [cart, setCart] = useState<CartEntry[]>(() => loadCart());
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [bannerImgFailed, setBannerImgFailed] = useState(false);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  // Persist to localStorage
   useEffect(() => {
     try {
-      const payload: PersistedState = { lots, wallet, transactions, alerts };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
     } catch {
       // Ignore storage quota errors
     }
-  }, [lots, wallet, transactions, alerts]);
+  }, [cart]);
 
-  // Live competing auction simulation (updates one active lot every ~18s)
-  useEffect(() => {
-    if (!liveSimulation) return;
-    const simTimer = window.setInterval(() => {
-      setLots((prevLots) => {
-        const currentNow = Date.now();
-        const activePool = prevLots.filter((l) => l.endsAt > currentNow + 30_000);
-        if (activePool.length === 0) return prevLots;
+  const activePerfume = useMemo(
+    () => PERFUMES.find((p) => p.id === activePerfumeId) || PERFUMES[0],
+    [activePerfumeId]
+  );
 
-        const target = activePool[Math.floor(Math.random() * activePool.length)];
-        // Avoid spamming if already updated very recently
-        const newBid = target.currentBid + target.minStep;
-        const bidderCode = `ID #${Math.floor(1200 + Math.random() * 8700)}`;
-        const timeStr = new Date(currentNow).toLocaleTimeString('uz-UZ', {
-          hour: '2-digit',
-          minute: '2-digit',
-        });
+  const filteredPerfumes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = PERFUMES.filter((p) => {
+      if (familyFilter !== 'all' && p.family !== familyFilter) return false;
+      if (q) {
+        const hay = `${p.name} ${p.subtitle} ${p.familyLabel} ${p.pyramid.top.join(' ')} ${p.pyramid.heart.join(' ')} ${p.pyramid.base.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
 
-        const wasLeading = target.userBidStatus === 'leading';
-        if (wasLeading || target.isWatched) {
-          const plateStr = formatPlateCode(target);
-          setAlerts((prevAlerts) => [
-            {
-              id: `alert-${currentNow}-${Math.random().toString(36).slice(2, 6)}`,
-              lotId: target.id,
-              plateDisplay: plateStr,
-              type: wasLeading ? 'outbid' : 'ending_soon',
-              message: wasLeading
-                ? `Raqib (${bidderCode}) stavkangizdan o‘zib ketdi: ${formatUzs(newBid)}.`
-                : `Kuzatuvdagi raqam bo‘yicha yangi taklif: ${formatUzs(newBid)}.`,
-              timestamp: currentNow,
-              read: false,
-            },
-            ...prevAlerts.slice(0, 24),
-          ]);
-        }
+    if (sortBy === 'price_asc') {
+      return [...list].sort((a, b) => a.volumeOptions[0].priceUzs - b.volumeOptions[0].priceUzs);
+    }
+    if (sortBy === 'price_desc') {
+      return [...list].sort((a, b) => b.volumeOptions[0].priceUzs - a.volumeOptions[0].priceUzs);
+    }
+    return list;
+  }, [familyFilter, searchQuery, sortBy]);
 
-        return prevLots.map((l) => {
-          if (l.id !== target.id) return l;
-          return {
-            ...l,
-            currentBid: newBid,
-            bidsCount: l.bidsCount + 1,
-            userBidStatus: l.userBidStatus === 'leading' ? 'outbid' : l.userBidStatus,
-            bidHistory: [
-              ...l.bidHistory.slice(-11),
-              { time: timeStr, amount: newBid, bidder: bidderCode },
-            ],
-          };
-        });
-      });
-    }, 18000);
-
-    return () => window.clearInterval(simTimer);
-  }, [liveSimulation]);
+  const moodRecommendations = useMemo(
+    () => PERFUMES.filter((p) => p.moods.includes(selectedMood)),
+    [selectedMood]
+  );
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     window.setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 3600);
+    }, 3200);
   };
 
-  const selectedLot = useMemo(
-    () => lots.find((l) => l.id === selectedLotId) || lots[0],
-    [lots, selectedLotId]
-  );
-
-  const filteredLots = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase().replace(/\s+/g, '');
-    const list = lots.filter((l) => {
-      if (regionFilter !== 'all' && l.regionCode !== regionFilter) return false;
-      if (categoryFilter === 'ending') {
-        if (l.endsAt - now > 45 * 60 * 1000) return false;
-      } else if (categoryFilter !== 'all' && l.category !== categoryFilter) {
-        return false;
-      }
-      if (q) {
-        const plateRaw = `${l.regionCode}${l.leftLetters}${l.digits}${l.rightLetters}`.toLowerCase();
-        const lotRaw = l.lotNumber.toLowerCase();
-        const regionRaw = l.regionName.toLowerCase();
-        if (!plateRaw.includes(q) && !lotRaw.includes(q) && !regionRaw.includes(q)) {
-          return false;
-        }
-      }
-      return true;
-    });
-
-    return [...list].sort((a, b) => {
-      if (sortBy === 'ending') return a.endsAt - b.endsAt;
-      if (sortBy === 'price_asc') return a.currentBid - b.currentBid;
-      if (sortBy === 'price_desc') return b.currentBid - a.currentBid;
-      return b.bidsCount - a.bidsCount;
-    });
-  }, [lots, searchQuery, regionFilter, categoryFilter, sortBy, now]);
-
-  const handleInspect3D = (lot: PlateLot) => {
-    setSelectedLotId(lot.id);
-    if (section !== 'auction') {
-      setSection('auction');
+  const handleSelectStagePerfume = (perfume: PerfumeItem, shouldScroll = false) => {
+    setActivePerfumeId(perfume.id);
+    setFinish(perfume.defaultFinish);
+    if (shouldScroll) {
+      document.getElementById('studio-3d')?.scrollIntoView({ behavior: 'smooth' });
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleToggleWatch = (lotId: string) => {
-    setLots((prev) =>
-      prev.map((l) => (l.id === lotId ? { ...l, isWatched: !l.isWatched } : l))
-    );
-  };
-
-  const handleConfirmBid = (lotId: string, newBidAmount: number) => {
-    const target = lots.find((l) => l.id === lotId);
-    if (!target) return;
-
-    const needsLock = target.userBidStatus === 'none';
-    const depositNeeded = needsLock ? target.depositAmount : 0;
-
-    if (wallet.availableBalance < depositNeeded) {
-      showToast('Zalog uchun balans yetarli emas.');
-      return;
-    }
-
-    const currentNow = Date.now();
-    const timeStr = new Date(currentNow).toLocaleTimeString('uz-UZ', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-
-    if (needsLock) {
-      setWallet((w) => ({
-        ...w,
-        availableBalance: w.availableBalance - depositNeeded,
-        lockedDeposit: w.lockedDeposit + depositNeeded,
-      }));
-      setTransactions((txns) => [
+  const handleAddToCart = (
+    perfume: PerfumeItem,
+    ml = perfume.volumeOptions[1]?.ml ?? 100,
+    priceUzs = perfume.volumeOptions[1]?.priceUzs ?? perfume.volumeOptions[0].priceUzs,
+    engraving = ''
+  ) => {
+    const key = `${perfume.id}-${ml}-${engraving || 'plain'}`;
+    setCart((prev) => {
+      const existing = prev.find((item) => item.key === key);
+      if (existing) {
+        return prev.map((item) =>
+          item.key === key ? { ...item, quantity: item.quantity + 1 } : item
+        );
+      }
+      return [
+        ...prev,
         {
-          id: `TXN-${Math.floor(10000 + Math.random() * 89999)}`,
-          type: 'deposit_lock',
-          title: `Zalog band qilindi · ${formatPlateCode(target)}`,
-          amount: depositNeeded,
-          method: 'uzcard',
-          status: 'locked',
-          timestamp: currentNow,
-          lotNumber: target.lotNumber,
+          key,
+          perfumeId: perfume.id,
+          name: perfume.name,
+          ml,
+          priceUzs,
+          quantity: 1,
+          engraving: engraving || undefined,
+          accentHex: perfume.accentHex,
+          imageUrl: perfume.imageUrl,
         },
-        ...txns,
-      ]);
-    }
-
-    setLots((prev) =>
-      prev.map((l) => {
-        if (l.id !== lotId) return l;
-        return {
-          ...l,
-          currentBid: newBidAmount,
-          bidsCount: l.bidsCount + 1,
-          isWatched: true,
-          userBidStatus: 'leading',
-          userLastBid: newBidAmount,
-          bidHistory: [
-            ...l.bidHistory.slice(-11),
-            { time: timeStr, amount: newBidAmount, bidder: 'Siz', isUser: true },
-          ],
-        };
-      })
-    );
-
-    setAlerts((prev) => [
-      {
-        id: `alert-bid-${currentNow}`,
-        lotId,
-        plateDisplay: formatPlateCode(target),
-        type: 'leading',
-        message: `${formatUzs(newBidAmount)} miqdorida stavkangiz qabul qilindi.`,
-        timestamp: currentNow,
-        read: false,
-      },
-      ...prev.slice(0, 24),
-    ]);
-
-    showToast(`${formatPlateCode(target)} uchun stavka qabul qilindi`);
-  };
-
-  const handleTopUp = (amount: number, method: PaymentMethod, cardLast4: string) => {
-    const currentNow = Date.now();
-    setWallet((w) => ({
-      ...w,
-      availableBalance: w.availableBalance + amount,
-    }));
-    setTransactions((prev) => [
-      {
-        id: `TXN-${Math.floor(10000 + Math.random() * 89999)}`,
-        type: 'topup',
-        title: `Hisobni to‘ldirish · ${method.toUpperCase()}`,
-        amount,
-        method,
-        status: 'completed',
-        timestamp: currentNow,
-        cardLast4,
-      },
-      ...prev,
-    ]);
-    setAlerts((prev) => [
-      {
-        id: `alert-pay-${currentNow}`,
-        lotId: selectedLot?.id || '',
-        plateDisplay: 'BALANS',
-        type: 'payment',
-        message: `Hisobingiz ${formatUzs(amount)} ga to‘ldirildi.`,
-        timestamp: currentNow,
-        read: false,
-      },
-      ...prev.slice(0, 24),
-    ]);
-  };
-
-  const handleCreateCustomLot = (newLot: PlateLot) => {
-    setLots((prev) => [newLot, ...prev]);
-    setSelectedLotId(newLot.id);
-    setSection('auction');
-    showToast(`${formatPlateCode(newLot)} auksion katalogiga qo‘shildi`);
-  };
-
-  const handleResetDemo = () => {
-    const freshNow = Date.now();
-    const freshLots = createInitialLots(freshNow);
-    setLots(freshLots);
-    setSelectedLotId(freshLots[0].id);
-    setWallet({
-      availableBalance: 76_700_000,
-      lockedDeposit: 23_300_000,
-      totalSpent: 0,
+      ];
     });
-    setTransactions(createInitialTransactions(freshNow));
-    setAlerts([]);
-    localStorage.removeItem(STORAGE_KEY);
-    showToast('Ma’lumotlar boshlang‘ich holatga qaytarildi');
+    showToast(`${perfume.name} (${ml} ml) savatga qo‘shildi`);
   };
 
-  const unreadAlertsCount = alerts.filter((a) => !a.read).length;
-  const leadingLotsCount = lots.filter((l) => l.userBidStatus === 'leading').length;
+  const handleUpdateQty = (key: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.key === key ? { ...item, quantity: item.quantity + delta } : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const handleRemoveCartItem = (key: string) => {
+    setCart((prev) => prev.filter((item) => item.key !== key));
+  };
+
+  const totalCartItems = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#F8FAFC] flex flex-col">
-      {/* Strict 3-Zone Single-Row Top Bar Contract */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#09090B]/95">
+    <div className="min-h-screen bg-[#0B0A0D] text-[#F5F2EB] flex flex-col">
+      {/* Strict 3-Zone Top Bar Contract */}
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0B0A0D]/95">
         <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-8 px-4 py-3.5 sm:px-6">
-          {/* Zone 1: Single text element wordmark */}
-          <button
-            type="button"
-            onClick={() => setSection('auction')}
-            className="font-display text-xl font-bold tracking-wider text-white whitespace-nowrap shrink-0"
+          {/* Zone 1: Single-line Brand Wordmark */}
+          <a
+            href="#studio-3d"
+            className="font-display text-2xl font-bold tracking-[0.18em] text-[#F5F2EB] whitespace-nowrap shrink-0"
           >
-            AVTORAQAM
-          </button>
+            ZARRIN
+          </a>
 
           {/* Zone 2: 4 Clean Single-Line Nav Links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
-            {(
-              [
-                ['auction', 'Auksion'],
-                ['constructor', '3D Konstruktor'],
-                ['monitoring', unreadAlertsCount > 0 ? `Monitoring (${unreadAlertsCount})` : 'Monitoring'],
-                ['payments', 'To‘lovlar'],
-              ] as [AppSection, string][]
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setSection(key)}
-                className={`relative py-1 transition-colors whitespace-nowrap shrink-0 ${
-                  section === key
-                    ? 'text-white after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:bg-gradient-to-r after:from-[#DC2626] after:to-[#F97316]'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#A39E93]">
+            <a
+              href="#studio-3d"
+              className="py-1 transition-colors hover:text-[#F5F2EB] whitespace-nowrap shrink-0"
+            >
+              3D Studiya
+            </a>
+            <a
+              href="#kolleksiya"
+              className="py-1 transition-colors hover:text-[#F5F2EB] whitespace-nowrap shrink-0"
+            >
+              Kolleksiya
+            </a>
+            <a
+              href="#piramida"
+              className="py-1 transition-colors hover:text-[#F5F2EB] whitespace-nowrap shrink-0"
+            >
+              Piramida
+            </a>
+            <a
+              href="#atelye"
+              className="py-1 transition-colors hover:text-[#F5F2EB] whitespace-nowrap shrink-0"
+            >
+              Atelye
+            </a>
           </nav>
 
           {/* Zone 3: 1 Primary Action */}
           <div className="shrink-0">
             <button
               type="button"
-              onClick={() => setSection('payments')}
-              className="rounded-lg bg-gradient-to-r from-[#DC2626] to-[#EA580C] px-4 py-2 font-mono text-xs font-semibold text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 tabular-nums"
+              onClick={() => setCartOpen(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#D4A857] px-4 py-2 text-xs font-semibold text-[#0B0A0D] transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 tabular-nums"
             >
-              {formatUzs(wallet.availableBalance)}
+              <ShoppingBag className="h-3.5 w-3.5" />
+              <span>Savat ({totalCartItems})</span>
             </button>
           </div>
         </div>
-
-        {/* Mobile Compact Nav Row */}
-        <div className="flex md:hidden items-center justify-around border-t border-white/8 px-2 py-2 text-xs font-medium">
-          {(
-            [
-              ['auction', 'Auksion'],
-              ['constructor', '3D Yasash'],
-              ['monitoring', 'Monitoring'],
-              ['payments', 'To‘lovlar'],
-            ] as [AppSection, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setSection(key)}
-              className={`rounded-md px-2.5 py-1 whitespace-nowrap ${
-                section === key ? 'bg-[#DC2626] text-white' : 'text-zinc-400'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
       </header>
 
-      {/* Toast Notification */}
+      {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed right-4 bottom-5 z-50 rounded-lg border border-[#F97316]/50 bg-[#141418] px-4 py-3 text-xs font-medium text-white shadow-2xl">
+        <div className="fixed right-4 bottom-5 z-50 rounded-lg border border-[#D4A857]/50 bg-[#141318] px-4 py-3 text-xs font-medium text-[#F5F2EB] shadow-2xl">
           {toastMessage}
         </div>
       )}
 
-      {/* Main Content */}
       <main className="flex-1">
-        {section === 'auction' && (
-          <>
-            {/* Hero 2-Column 3D Showroom Split */}
-            <section className="relative overflow-hidden border-b border-white/10">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -top-32 right-0 h-[420px] w-[520px] rounded-full opacity-20 blur-3xl"
-                style={{ background: 'radial-gradient(circle, #DC2626 0%, #F97316 45%, transparent 70%)' }}
-              />
+        {/* 1. Hero 2-Column Interactive 3D Flacon Stage */}
+        <section id="studio-3d" className="relative overflow-hidden border-b border-white/10">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-36 right-0 h-[440px] w-[520px] rounded-full opacity-15 blur-3xl"
+            style={{
+              background: `radial-gradient(circle, ${activePerfume.accentHex} 0%, transparent 70%)`,
+            }}
+          />
 
-              <div className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6 lg:py-10">
-                <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
-                  {/* Left Editorial & Featured Lot Controls */}
-                  <div className="flex flex-col justify-between lg:col-span-5">
-                    <div>
-                      <p className="text-xs font-medium text-[#F97316]">
-                        O‘zbekiston avtoraqamlar elektron savdosi
-                      </p>
-                      <h1 className="mt-2 font-display text-3xl font-bold leading-tight text-white text-balance sm:text-4xl lg:text-[42px]">
-                        Eksklyuziv avtoraqamlar elektron auksioni
-                      </h1>
-                      <p className="mt-3 max-w-lg text-sm leading-relaxed text-zinc-400">
-                        Tanlangan raqamni 3D sahnada har tomondan ko‘ring, Uzcard, Humo yoki Payme orqali tezkor zalog qo‘ying va stavkalarni real vaqtda kuzating.
-                      </p>
-                    </div>
-
-                    {selectedLot && (
-                      <div className="mt-6 rounded-xl border border-white/10 bg-[#111116] p-5">
-                        <div className="flex items-center justify-between text-xs text-zinc-400">
-                          <span>
-                            {selectedLot.lotNumber} · {selectedLot.regionName}
-                          </span>
-                          <span className="font-mono text-[#FB923C] tabular-nums">
-                            {formatCountdown(Math.max(0, selectedLot.endsAt - now))}
-                          </span>
-                        </div>
-
-                        <div className="mt-2 flex items-baseline justify-between gap-4">
-                          <div className="font-display text-2xl font-bold tracking-wide text-white">
-                            {formatPlateCode(selectedLot)}
-                          </div>
-                          <div className="text-right">
-                            <div className="font-mono text-lg font-bold text-[#EF4444] tabular-nums">
-                              {formatUzs(selectedLot.currentBid)}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex flex-wrap items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setBidModalLot(selectedLot)}
-                            className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#DC2626] to-[#EA580C] px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-95 whitespace-nowrap"
-                          >
-                            <Gavel className="h-4 w-4" />
-                            <span>Stavka qo‘yish</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setSection('constructor')}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#18181F] px-4 py-2.5 text-sm font-medium text-zinc-200 hover:border-white/30 hover:text-white whitespace-nowrap"
-                          >
-                            <span>Raqam yasash</span>
-                            <ArrowRight className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Right Interactive Three.js 3D Stage */}
-                  <div className="lg:col-span-7">
-                    {selectedLot && (
-                      <Plate3DCanvas
-                        regionCode={selectedLot.regionCode}
-                        leftLetters={selectedLot.leftLetters}
-                        digits={selectedLot.digits}
-                        rightLetters={selectedLot.rightLetters}
-                        plateType={selectedLot.plateType}
-                        lotNumber={selectedLot.lotNumber}
-                        priceLabel={`Joriy narx: ${formatUzs(selectedLot.currentBid)}`}
-                        finish={frameFinish}
-                        onFinishChange={setFrameFinish}
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {/* Full-Width 4-Column KPI Strip Below Hero */}
-                <div className="mt-8 grid grid-cols-2 gap-4 border-t border-white/10 pt-6 lg:grid-cols-4">
-                  <div>
-                    <div className="text-xs text-zinc-400">Faol auksion lotlari</div>
-                    <div className="mt-1 font-mono text-2xl font-bold text-white tabular-nums">
-                      {lots.length} ta
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-zinc-400">Jami stavkalar soni</div>
-                    <div className="mt-1 font-mono text-2xl font-bold text-white tabular-nums">
-                      {lots.reduce((sum, l) => sum + l.bidsCount, 0)} ta
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-zinc-400">Yetakchi lotlaringiz</div>
-                    <div className="mt-1 font-mono text-2xl font-bold text-[#FB923C] tabular-nums">
-                      {leadingLotsCount} ta
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-zinc-400">Band qilingan zalog</div>
-                    <div className="mt-1 font-mono text-2xl font-bold text-[#EF4444] tabular-nums">
-                      {formatUzs(wallet.lockedDeposit)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* Auction Catalog & Filters */}
-            <section className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6">
-              <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="mx-auto max-w-[1280px] px-4 py-8 sm:px-6 lg:py-12">
+            <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
+              {/* Left Editorial & Active Fragrance Controls */}
+              <div className="flex flex-col justify-between lg:col-span-5">
                 <div>
-                  <h2 className="font-display text-2xl font-bold text-white">Faol Auksion Lotlari</h2>
-                  <p className="mt-0.5 text-xs text-zinc-400">
-                    Karta ustiga olib borsangiz 3D effekt ishlaydi · To‘liq aylanish uchun «3D» tugmasini bosing
+                  <p className="text-xs font-medium tracking-wide text-[#D4A857]">
+                    {activePerfume.origin}
                   </p>
+                  <h1 className="mt-2 font-display text-4xl font-bold leading-[1.08] text-[#F5F2EB] text-balance sm:text-5xl">
+                    Nafis parfyumeriya san’atining 3D olami
+                  </h1>
+                  <p className="mt-4 max-w-lg text-sm leading-relaxed text-[#B5AFA4]">
+                    Har bir flakonni 360° burchakdan aylantirib ko‘ring, qopqoqni ochib 3D sepilish animatsiyasini sinang va o‘z iforingizni kashf eting.
+                  </p>
+
+                  {/* Fragrance Quick Selector */}
+                  <div className="mt-6">
+                    <div className="text-[11px] font-medium text-[#8E897E]">
+                      3D sahna uchun atirni tanlang
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {PERFUMES.map((item) => {
+                        const active = item.id === activePerfume.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleSelectStagePerfume(item, false)}
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                              active
+                                ? 'border-[#D4A857] bg-[#D4A857]/15 text-[#F5F2EB]'
+                                : 'border-white/12 bg-[#141318] text-[#A39E93] hover:border-white/25 hover:text-[#F5F2EB]'
+                            }`}
+                          >
+                            {item.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  {/* Search Input */}
-                  <div className="relative flex-1 sm:w-56 sm:flex-initial">
-                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Qidirish (777, VIP, 01)..."
-                      className="w-full rounded-lg border border-white/15 bg-[#111116] py-2 pr-3 pl-9 text-xs text-white placeholder-zinc-500 focus:border-[#F97316] focus:outline-none"
-                    />
+                {/* Selected Perfume Summary Card */}
+                <div className="mt-6 rounded-xl border border-white/10 bg-[#131217] p-5">
+                  <div className="flex items-center justify-between text-xs text-[#A39E93]">
+                    <span>
+                      {activePerfume.familyLabel} · {activePerfume.longevityHours}
+                    </span>
+                    <span className="font-mono text-[#D4A857] tabular-nums">
+                      {activePerfume.concentrationPercent}% Essence
+                    </span>
                   </div>
 
-                  {/* Region Select */}
-                  <select
-                    value={regionFilter}
-                    onChange={(e) => setRegionFilter(e.target.value)}
-                    className="rounded-lg border border-white/15 bg-[#111116] px-3 py-2 text-xs text-white focus:border-[#F97316] focus:outline-none"
-                  >
-                    <option value="all">Barcha hududlar</option>
-                    {UZ_REGIONS.map((r) => (
-                      <option key={r.code} value={r.code}>
-                        {r.code} · {r.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="mt-2 flex items-baseline justify-between gap-4">
+                    <div>
+                      <h2 className="font-display text-2xl font-bold text-[#F5F2EB]">
+                        {activePerfume.name}
+                      </h2>
+                      <p className="text-xs text-[#C8C2B6]">{activePerfume.subtitle}</p>
+                    </div>
+                    <div className="font-mono text-lg font-bold text-[#D4A857] tabular-nums whitespace-nowrap">
+                      {formatUzs(activePerfume.volumeOptions[1]?.priceUzs ?? activePerfume.volumeOptions[0].priceUzs)}
+                    </div>
+                  </div>
 
-                  {/* Sort Select */}
-                  <div className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#111116] px-2.5 py-1.5">
-                    <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
-                    <select
-                      value={sortBy}
-                      onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                      className="bg-transparent text-xs text-white focus:outline-none"
+                  <div className="mt-3 text-xs leading-relaxed text-[#9C968B]">
+                    {activePerfume.pyramid.top[0]} · {activePerfume.pyramid.heart[0]} ·{' '}
+                    {activePerfume.pyramid.base[0]}
+                  </div>
+
+                  <div className="mt-5 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSprayTrigger((c) => c + 1)}
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#D4A857] px-4 py-2.5 text-xs font-semibold text-[#0B0A0D] transition-opacity hover:opacity-90 whitespace-nowrap"
                     >
-                      <option value="ending" className="bg-[#111116]">Tez tugaydigan</option>
-                      <option value="price_asc" className="bg-[#111116]">Arzonidan</option>
-                      <option value="price_desc" className="bg-[#111116]">Qimmatidan</option>
-                      <option value="bids" className="bg-[#111116]">Ko‘p stavkali</option>
-                    </select>
+                      <Sparkles className="h-4 w-4" />
+                      <span>Sepib ko‘rish (3D)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAddToCart(activePerfume)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#1B1921] px-4 py-2.5 text-xs font-medium text-[#F5F2EB] transition-colors hover:border-[#D4A857]/60 whitespace-nowrap"
+                    >
+                      <ShoppingBag className="h-4 w-4 text-[#D4A857]" />
+                      <span>Savatga qo‘shish</span>
+                    </button>
                   </div>
                 </div>
               </div>
 
-              {/* Category Filter Tabs */}
-              <div className="mb-6 flex flex-wrap items-center gap-1.5 rounded-lg bg-[#111116] p-1 w-fit border border-white/10">
-                {(
-                  [
-                    ['all', 'Barchasi'],
-                    ['vip', 'VIP / Oltin'],
-                    ['triple', 'Bir xil raqamlar'],
-                    ['mirror', "Ko'zguli"],
-                    ['ending', 'Tez tugaydigan'],
-                  ] as [PlateCategory, string][]
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setCategoryFilter(key)}
-                    className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                      categoryFilter === key
-                        ? 'bg-[#DC2626] text-white'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+              {/* Right Interactive Three.js 3D Stage */}
+              <div className="lg:col-span-7">
+                <Perfume3DStage
+                  perfume={activePerfume}
+                  finish={finish}
+                  onFinishChange={setFinish}
+                  sprayTrigger={sprayTrigger}
+                />
+              </div>
+            </div>
+
+            {/* Full-Width 4-Column Craftsmanship Strip Below Hero */}
+            <div className="mt-10 grid grid-cols-2 gap-6 border-t border-white/10 pt-6 lg:grid-cols-4">
+              <div>
+                <div className="text-xs text-[#8E897E]">Essensiya manbasi</div>
+                <div className="mt-1 font-display text-xl font-semibold text-[#F5F2EB]">
+                  Grasse, Fransiya
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#8E897E]">Ekstrakt konsentratsiyasi</div>
+                <div className="mt-1 font-mono text-xl font-semibold text-[#D4A857] tabular-nums">
+                  24% – 36%
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#8E897E]">Maseratsiya muddati</div>
+                <div className="mt-1 font-mono text-xl font-semibold text-[#F5F2EB] tabular-nums">
+                  90 kun
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#8E897E]">Shaxsiy gravirovka</div>
+                <div className="mt-1 font-display text-xl font-semibold text-[#F5F2EB]">
+                  Har bir flakonda bepul
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Featured Collection Grid with 3D Perspective Cards */}
+        <section id="kolleksiya" className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:py-16">
+          <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <p className="text-xs font-medium text-[#D4A857]">Imzo kolleksiyasi</p>
+              <h2 className="mt-1 font-display text-3xl font-bold text-[#F5F2EB] sm:text-4xl">
+                Eksklyuziv Atirlar Kolleksiyasi
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Search */}
+              <div className="relative flex-1 sm:w-56 sm:flex-initial">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#8E897E]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Nota yoki nom qidirish..."
+                  className="w-full rounded-lg border border-white/12 bg-[#131217] py-2 pr-3 pl-9 text-xs text-[#F5F2EB] placeholder-[#6E695F] focus:border-[#D4A857] focus:outline-none"
+                />
               </div>
 
-              {/* 3-Column Lot Cards Grid */}
-              {filteredLots.length === 0 ? (
-                <div className="rounded-xl border border-white/10 bg-[#111116] py-14 text-center">
-                  <p className="text-sm text-zinc-400">
-                    Qidiruv shartlariga mos avtoraqam topilmadi.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setRegionFilter('all');
-                      setCategoryFilter('all');
-                    }}
-                    className="mt-3 rounded-lg bg-[#DC2626] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B91C1C]"
-                  >
-                    Filtrlarni tozalash
-                  </button>
+              {/* Sort */}
+              <div className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#131217] px-3 py-1.5">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[#8E897E]" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  aria-label="Saralash"
+                  className="bg-transparent text-xs text-[#F5F2EB] focus:outline-none"
+                >
+                  <option value="featured" className="bg-[#131217]">Tavsiya etilgan</option>
+                  <option value="price_asc" className="bg-[#131217]">Arzonidan qimmatiga</option>
+                  <option value="price_desc" className="bg-[#131217]">Qimmatidan arzoniga</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Family Filter Tabs */}
+          <div className="mb-8 flex w-fit flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-[#131217] p-1">
+            {(
+              [
+                ['all', 'Barchasi'],
+                ['oriental', 'Sharqona & Ud'],
+                ['floral', 'Guldor'],
+                ['citrus', 'Sitrus & Tetik'],
+                ['woody', 'Yog‘ochli'],
+              ] as [FragranceFamily, string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFamilyFilter(key)}
+                className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  familyFilter === key
+                    ? 'bg-[#D4A857] text-[#0B0A0D]'
+                    : 'text-[#A39E93] hover:text-[#F5F2EB]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {filteredPerfumes.length === 0 ? (
+            <div className="rounded-xl border border-white/10 bg-[#131217] py-14 text-center">
+              <p className="text-sm text-[#A39E93]">So‘rovingiz bo‘yicha atir topilmadi.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setFamilyFilter('all');
+                  setSearchQuery('');
+                }}
+                className="mt-4 rounded-lg bg-[#D4A857] px-4 py-2 text-xs font-semibold text-[#0B0A0D]"
+              >
+                Filtrlarni tozalash
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-3">
+              {filteredPerfumes.map((perfume) => (
+                <Perfume3DCard
+                  key={perfume.id}
+                  perfume={perfume}
+                  isSelectedInStage={activePerfume.id === perfume.id}
+                  onInspect3D={(item) => handleSelectStagePerfume(item, true)}
+                  onOpenDetail={(item) => setDetailPerfume(item)}
+                  onQuickAdd={(item) => handleAddToCart(item)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* 3. Interactive 3D Olfactory Pyramid & Mood Finder */}
+        <section id="piramida" className="border-y border-white/10 bg-[#0F0E13]">
+          <div className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:py-16">
+            <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+              {/* Left Interactive 3D Orbital Sculpture */}
+              <div className="lg:col-span-6">
+                <Olfactory3DScene
+                  perfume={activePerfume}
+                  activeTier={activeTier}
+                  onSelectTier={setActiveTier}
+                />
+              </div>
+
+              {/* Right Pyramid Layer Details & Mood Selector */}
+              <div className="lg:col-span-6">
+                <p className="text-xs font-medium text-[#D4A857]">Olfaktor arxitektura</p>
+                <h2 className="mt-1 font-display text-3xl font-bold text-[#F5F2EB] sm:text-4xl">
+                  {activePerfume.name} notalar piramidasi
+                </h2>
+                <p className="mt-2 text-sm text-[#A39E93]">
+                  3D halqalarni bosing yoki quyidagi qatlamlarni tanlab, iforning vaqt o‘tishi bilan qanday ochilishini kuzating.
+                </p>
+
+                <div className="mt-6 space-y-3">
+                  {(
+                    [
+                      {
+                        tier: 'top' as PyramidTier,
+                        title: '01. Yuqori notalar (0 – 20 daqiqa)',
+                        desc: 'Ilk taassurot va yengil uchuvchi essensiyalar.',
+                        notes: activePerfume.pyramid.top,
+                      },
+                      {
+                        tier: 'heart' as PyramidTier,
+                        title: '02. Yurak notalar (20 daqiqa – 4 soat)',
+                        desc: 'Atirning asosiy xarakteri va gulli-ziravorli o‘zagi.',
+                        notes: activePerfume.pyramid.heart,
+                      },
+                      {
+                        tier: 'base' as PyramidTier,
+                        title: '03. Asos notalar (4 – 16 soat)',
+                        desc: 'Terida uzoq saqlanuvchi chuqur shleyf va smolalar.',
+                        notes: activePerfume.pyramid.base,
+                      },
+                    ]
+                  ).map((layer) => {
+                    const isSelected = activeTier === layer.tier;
+                    return (
+                      <button
+                        key={layer.tier}
+                        type="button"
+                        onClick={() => setActiveTier(layer.tier)}
+                        className={`w-full rounded-xl border p-4 text-left transition-colors ${
+                          isSelected
+                            ? 'border-[#D4A857]/70 bg-[#17151D]'
+                            : 'border-white/10 bg-[#121116] hover:border-white/20'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-[#F5F2EB]">
+                            {layer.title}
+                          </span>
+                          <span className="text-xs font-medium text-[#D4A857]">
+                            {layer.notes.join(' · ')}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#8E897E]">{layer.desc}</p>
+                      </button>
+                    );
+                  })}
                 </div>
+
+                {/* Occasion / Mood Matcher */}
+                <div className="mt-7 border-t border-white/10 pt-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C8C2B6]">
+                      <Droplets className="h-3.5 w-3.5 text-[#D4A857]" />
+                      <span>Vaziyatga mos tanlov:</span>
+                    </span>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          ['evening', 'Kechki tadbir'],
+                          ['daily', 'Kundalik'],
+                          ['warm', 'Issiq fasl'],
+                          ['cool', 'Sovuq fasl'],
+                        ] as [SeasonMood, string][]
+                      ).map(([mood, label]) => (
+                        <button
+                          key={mood}
+                          type="button"
+                          onClick={() => setSelectedMood(mood)}
+                          className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                            selectedMood === mood
+                              ? 'bg-[#D4A857] text-[#0B0A0D]'
+                              : 'bg-[#17151D] text-[#A39E93] hover:text-[#F5F2EB]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {moodRecommendations.map((rec) => (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        onClick={() => handleSelectStagePerfume(rec, true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#131217] px-3 py-1.5 text-xs text-[#E5E0D5] hover:border-[#D4A857]"
+                      >
+                        <span>{rec.name}</span>
+                        <ArrowRight className="h-3 w-3 text-[#D4A857]" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Artisanal Craftsmanship Section */}
+        <section id="atelye" className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:py-16">
+          <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#131217] lg:col-span-7">
+              {!bannerImgFailed ? (
+                <img
+                  src={ATELIER_BANNER_IMAGE}
+                  alt="ZARRIN parfyumeriya atelyesi va tabiiy essensiyalar"
+                  referrerPolicy="no-referrer"
+                  onError={() => setBannerImgFailed(true)}
+                  className="h-full min-h-[280px] w-full object-cover"
+                />
               ) : (
-                <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                  {filteredLots.map((lot) => (
-                    <PlateVisual3DCard
-                      key={lot.id}
-                      lot={lot}
-                      now={now}
-                      isSelectedInStage={selectedLot?.id === lot.id}
-                      onInspect3D={handleInspect3D}
-                      onBid={(targetLot) => setBidModalLot(targetLot)}
-                      onToggleWatch={handleToggleWatch}
-                    />
-                  ))}
+                <div className="flex h-full min-h-[280px] items-center justify-center bg-[#16141C] p-8 text-center">
+                  <span className="font-display text-3xl text-[#D4A857]">
+                    ZARRIN Master Atelier
+                  </span>
                 </div>
               )}
-            </section>
-          </>
-        )}
+            </div>
 
-        {section === 'constructor' && (
-          <PlateConstructor
-            existingLots={lots}
-            finish={frameFinish}
-            onFinishChange={setFrameFinish}
-            onCreateCustomLot={handleCreateCustomLot}
-            onSelectExistingLot={handleInspect3D}
-          />
-        )}
+            <div className="flex flex-col justify-between rounded-2xl border border-white/10 bg-[#131217] p-6 sm:p-8 lg:col-span-5">
+              <div>
+                <p className="text-xs font-medium text-[#D4A857]">Hunarmandchilik falsafasi</p>
+                <h2 className="mt-2 font-display text-3xl font-bold text-[#F5F2EB]">
+                  Tabiiy xomashyo va 90 kunlik sokin yetilish
+                </h2>
+                <p className="mt-4 text-sm leading-relaxed text-[#B5AFA4]">
+                  ZARRIN atelyesida har bir kompozitsiya Fransiya va Sharqning noyob efir moylaridan qo‘lda aralashtiriladi. Shisha flakonlarga quyilishidan oldin ekstrakt 90 kun davomida qorong‘i harorat nazoratidagi bochkalarda yetiltiriladi.
+                </p>
+              </div>
 
-        {section === 'monitoring' && (
-          <MonitoringDashboard
-            lots={lots}
-            alerts={alerts}
-            wallet={wallet}
-            now={now}
-            liveSimulation={liveSimulation}
-            onToggleSimulation={() => setLiveSimulation((v) => !v)}
-            onMarkAllAlertsRead={() =>
-              setAlerts((prev) => prev.map((a) => ({ ...a, read: true })))
-            }
-            onQuickRebid={(lot) => setBidModalLot(lot)}
-            onInspect3D={handleInspect3D}
-            onToggleWatch={handleToggleWatch}
-          />
-        )}
-
-        {section === 'payments' && (
-          <PaymentCenter
-            wallet={wallet}
-            transactions={transactions}
-            onTopUp={handleTopUp}
-          />
-        )}
+              <div className="mt-8 space-y-3 border-t border-white/10 pt-6 text-xs text-[#C8C2B6]">
+                <div className="flex justify-between">
+                  <span className="text-[#8E897E]">Distillatsiya usuli</span>
+                  <span>Bug‘ va sovuq presslash</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#8E897E]">Flakon materiallari</span>
+                  <span>Optik billur va og‘ir jez</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#8E897E]">Toshkent butigi</span>
+                  <span>Amir Temur shoh ko‘chasi, 88</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-white/10 bg-[#09090B]">
-        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-4 px-4 py-6 text-xs text-zinc-500 sm:flex-row sm:px-6">
-          <div>AVTORAQAM · Elektron Avtoraqamlar Auksioni, To‘lov va Monitoring Tizimi</div>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => setSection('monitoring')}
-              className="inline-flex items-center gap-1 hover:text-zinc-300"
-            >
-              <Bell className="h-3.5 w-3.5" />
-              <span>Monitoring</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleResetDemo}
-              className="inline-flex items-center gap-1 hover:text-zinc-300"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Demo ma’lumotlarni yangilash</span>
-            </button>
+      <footer className="border-t border-white/10 bg-[#0B0A0D]">
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center justify-between gap-4 px-4 py-6 text-xs text-[#8E897E] sm:flex-row sm:px-6">
+          <div>ZARRIN · Zamonaviy Parfyumeriya Atelyesi</div>
+          <div className="flex items-center gap-6">
+            <a href="#studio-3d" className="hover:text-[#F5F2EB]">
+              3D Studiya
+            </a>
+            <a href="#kolleksiya" className="hover:text-[#F5F2EB]">
+              Kolleksiya
+            </a>
+            <a href="#piramida" className="hover:text-[#F5F2EB]">
+              Piramida
+            </a>
           </div>
         </div>
       </footer>
 
-      {/* Bid Confirmation Modal */}
-      <BidModal
-        lot={bidModalLot}
-        wallet={wallet}
-        onClose={() => setBidModalLot(null)}
-        onConfirmBid={handleConfirmBid}
-        onOpenPayments={() => setSection('payments')}
+      {/* Product Detail Modal */}
+      <PerfumeDetailModal
+        perfume={detailPerfume}
+        onClose={() => setDetailPerfume(null)}
+        onAddToCart={handleAddToCart}
+        onInspect3D={(item) => handleSelectStagePerfume(item, true)}
+      />
+
+      {/* Slide-Over Cart & Checkout Drawer */}
+      <CartDrawer
+        open={cartOpen}
+        items={cart}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateQty}
+        onRemoveItem={handleRemoveCartItem}
+        onClearCart={() => setCart([])}
       />
     </div>
   );

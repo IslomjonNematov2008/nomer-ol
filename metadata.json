@@ -1,6 +1,6 @@
 {
-  "name": "AVTORAQAM — Elektron Avtoraqam Auksioni",
-  "description": "3D vizualizatsiyaga ega elektron avtoraqamlar auksioni, qulay to'lov hamda real vaqt monitoring tizimi.",
+  "name": "ZARRIN — Zamonaviy Parfyumeriya Atelyesi",
+  "description": "3D interaktiv flakonlar, olfaktor piramida va eksklyuziv parfyumeriya kolleksiyasi.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
